@@ -188,10 +188,52 @@ static void test_skipped_chunk_detected_by_fnv1a(void) {
     c_agent_arena_destroy(&arena);
 }
 
+static void test_corrupted_header_magic_and_version_returns_io(void) {
+    c_agent_arena_t arena;
+    assert(c_agent_arena_init(&arena, 256u * 1024u) == 0);
+
+    c_agent_bus_t bus;
+    assert(c_agent_bus_init(&bus, &arena, 128u * 1024u) == C_AGENT_OK);
+
+    c_agent_run_result_t res = {
+        .exit_code = 0,
+        .term_signal = 0,
+        .timed_out = 0,
+        .elapsed_ms = 11u,
+        .output_len = 0,
+        .output = NULL
+    };
+
+    c_agent_frame_hdr_t hdr;
+    const void *payload = NULL;
+
+    /* 1. Corrupt frame magic */
+    assert(c_agent_bridge_publish_result(&bus, &res, NULL) == C_AGENT_OK);
+    c_agent_frame_hdr_t *raw_hdr = (c_agent_frame_hdr_t *)(bus.base + bus.read_pos);
+    uint32_t orig_magic = raw_hdr->magic;
+    raw_hdr->magic = orig_magic ^ 0x00000001u;
+
+    assert(c_agent_bus_peek(&bus, &hdr, &payload) == C_AGENT_ERR_IO);
+    assert(c_agent_bus_pop(&bus, &hdr, &payload) == C_AGENT_ERR_IO);
+
+    /* 2. Reset bus and corrupt ABI version */
+    c_agent_bus_clear(&bus);
+    assert(c_agent_bridge_publish_result(&bus, &res, NULL) == C_AGENT_OK);
+    raw_hdr = (c_agent_frame_hdr_t *)(bus.base + bus.read_pos);
+    uint16_t orig_version = raw_hdr->version;
+    raw_hdr->version = (uint16_t)(orig_version ^ 0x0001u);
+
+    assert(c_agent_bus_peek(&bus, &hdr, &payload) == C_AGENT_ERR_IO);
+    assert(c_agent_bus_pop(&bus, &hdr, &payload) == C_AGENT_ERR_IO);
+
+    c_agent_arena_destroy(&arena);
+}
+
 int main(void) {
     test_peek_idempotency_and_reconstruct();
     test_linear_exhaustion_and_clear_recovery();
     test_skipped_chunk_detected_by_fnv1a();
+    test_corrupted_header_magic_and_version_returns_io();
     printf("BRIDGE_ADVERSARIAL_OK\n");
     return 0;
 }
