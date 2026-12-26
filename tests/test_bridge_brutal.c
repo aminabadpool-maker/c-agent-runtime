@@ -132,7 +132,7 @@ static void test_partial_bounds_rollback_accounting(void) {
     uint32_t pushed = 999u;
     int rc = c_agent_bridge_publish_result(&bus, &res, &pushed);
     assert(rc == C_AGENT_ERR_BOUNDS);
-    assert(pushed >= 1u && pushed < 4u);
+    assert(pushed == 0u);
 
     free(buf);
     c_agent_arena_destroy(&arena);

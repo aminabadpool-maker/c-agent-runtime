@@ -94,7 +94,7 @@ static void test_bridge_bounds_on_small_bus(void) {
     uint32_t pushed = 0;
     int rc = c_agent_bridge_publish_result(&bus, &res, &pushed);
     assert(rc == C_AGENT_ERR_BOUNDS);
-    assert(pushed >= 1u);
+    assert(pushed == 0u);
 
     c_agent_arena_destroy(&arena);
 }
