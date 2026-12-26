@@ -162,10 +162,81 @@ static void test_bridge_timeout_and_signal_meta(void) {
     c_agent_arena_destroy(&arena);
 }
 
+static void test_bridge_exact_multiple_and_empty(void) {
+    c_agent_arena_t arena;
+    assert(c_agent_arena_init(&arena, 1u * 1024u * 1024u) == 0);
+
+    c_agent_bus_t bus;
+    assert(c_agent_bus_init(&bus, &arena, 512u * 1024u) == C_AGENT_OK);
+
+    c_agent_run_result_t empty_res = {
+        .exit_code = 0,
+        .term_signal = 0,
+        .timed_out = 0,
+        .elapsed_ms = 1,
+        .output_len = 0,
+        .output = NULL
+    };
+
+    uint32_t pushed = 0;
+    assert(c_agent_bridge_publish_result(&bus, &empty_res, &pushed) == C_AGENT_OK);
+    assert(pushed == 1u);
+
+    c_agent_frame_hdr_t hdr;
+    const void *payload = NULL;
+    assert(c_agent_bus_pop(&bus, &hdr, &payload) == C_AGENT_OK);
+    assert(hdr.msg_type == C_AGENT_MSG_RUN_META);
+    c_agent_run_meta_frame_t meta;
+    memcpy(&meta, payload, sizeof(meta));
+    assert(meta.chunk_count == 0u);
+    assert(meta.output_len == 0u);
+
+    const size_t exact_len = 2u * C_AGENT_MAX_MSG_BYTES;
+    char *exact_buf = (char *)malloc(exact_len);
+    assert(exact_buf != NULL);
+    for (size_t i = 0; i < exact_len; ++i) {
+        exact_buf[i] = (char)('A' + (i % 26u));
+    }
+
+    c_agent_run_result_t exact_res = {
+        .exit_code = 0,
+        .term_signal = 0,
+        .timed_out = 0,
+        .elapsed_ms = 9,
+        .output_len = exact_len,
+        .output = exact_buf
+    };
+
+    pushed = 0;
+    assert(c_agent_bridge_publish_result(&bus, &exact_res, &pushed) == C_AGENT_OK);
+    assert(pushed == 3u);
+
+    assert(c_agent_bus_pop(&bus, &hdr, &payload) == C_AGENT_OK);
+    assert(hdr.msg_type == C_AGENT_MSG_RUN_META);
+    memcpy(&meta, payload, sizeof(meta));
+    assert(meta.chunk_count == 2u);
+    assert(meta.output_len == exact_len);
+
+    for (uint32_t i = 0; i < 2u; ++i) {
+        assert(c_agent_bus_pop(&bus, &hdr, &payload) == C_AGENT_OK);
+        assert(hdr.msg_type == C_AGENT_MSG_RUN_CHUNK);
+        assert(hdr.payload_len == C_AGENT_MAX_MSG_BYTES);
+        assert((hdr.flags & 0x7FFFFFFFu) == i);
+        int has_final = (hdr.flags & C_AGENT_CHUNK_FLAG_FINAL) != 0;
+        assert(has_final == (i == 1u ? 1 : 0));
+        assert(memcmp(payload, exact_buf + (size_t)i * C_AGENT_MAX_MSG_BYTES,
+                      C_AGENT_MAX_MSG_BYTES) == 0);
+    }
+
+    free(exact_buf);
+    c_agent_arena_destroy(&arena);
+}
+
 int main(void) {
     test_bridge_chunked_output();
     test_bridge_bounds_on_small_bus();
     test_bridge_timeout_and_signal_meta();
+    test_bridge_exact_multiple_and_empty();
     printf("BRIDGE_OK\n");
     return 0;
 }
