@@ -93,12 +93,7 @@ static void test_boundary_sizes_and_flags(void) {
         };
 
         uint32_t pushed = 0;
-        int rc_soak = c_agent_bridge_publish_result(&bus, &res, &pushed);
-            if (rc_soak != C_AGENT_OK) {
-                fprintf(stderr, "SOAK_FAIL iter=%u rc=%d pushed=%u len=%zu\n",
-                        iter, rc_soak, pushed, payload_len);
-                abort();
-            }
+        assert(c_agent_bridge_publish_result(&bus, &res, &pushed) == C_AGENT_OK);
         assert(pushed == 1u + chunks[t]);
 
         verify_exact_sequence(&bus, &res, chunks[t], pushed);
@@ -168,7 +163,12 @@ static void test_soak_mixed_states_and_null_guard(void) {
                 .output_len = payload_len,
                 .output = payload_buf
             };
-            assert(c_agent_bridge_publish_result(&bus, &res, &pushed) == C_AGENT_OK);
+            int rc_soak = c_agent_bridge_publish_result(&bus, &res, &pushed);
+            if (rc_soak != C_AGENT_OK) {
+                fprintf(stderr, "SOAK_FAIL iter=%u rc=%d pushed=%u len=%zu\n",
+                        iter, rc_soak, pushed, payload_len);
+                abort();
+            }
             assert(pushed == 3u);
             verify_exact_sequence(&bus, &res, 2u, pushed);
         } else if (mode == 1u) {
