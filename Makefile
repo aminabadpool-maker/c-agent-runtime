@@ -16,31 +16,35 @@ BRIDGE_SRC := src/bridge.c $(BUS_SRC) $(RUNNER_SRC)
 
 all: release
 
-release: $(BUILD_DIR)/guard_abi $(BUILD_DIR)/test_arena $(BUILD_DIR)/test_bus $(BUILD_DIR)/test_runner $(BUILD_DIR)/stress_bus $(BUILD_DIR)/test_bridge
+release: $(BUILD_DIR)/guard_abi $(BUILD_DIR)/test_arena $(BUILD_DIR)/test_bus $(BUILD_DIR)/test_runner $(BUILD_DIR)/stress_bus $(BUILD_DIR)/test_bridge $(BUILD_DIR)/test_bridge_brutal
 	$(BUILD_DIR)/guard_abi
 	$(BUILD_DIR)/test_arena
 	$(BUILD_DIR)/test_bus
 	$(BUILD_DIR)/test_runner
 	$(BUILD_DIR)/stress_bus
 	$(BUILD_DIR)/test_bridge
+	$(BUILD_DIR)/test_bridge_brutal
 
-asan: $(BUILD_DIR)/test_arena_asan $(BUILD_DIR)/test_bus_asan $(BUILD_DIR)/test_runner_asan $(BUILD_DIR)/stress_bus_asan $(BUILD_DIR)/test_bridge_asan $(BUILD_DIR)/soak_asan
+asan: $(BUILD_DIR)/test_arena_asan $(BUILD_DIR)/test_bus_asan $(BUILD_DIR)/test_runner_asan $(BUILD_DIR)/stress_bus_asan $(BUILD_DIR)/test_bridge_asan $(BUILD_DIR)/soak_asan $(BUILD_DIR)/test_bridge_brutal_asan
 	$(BUILD_DIR)/test_arena_asan
 	$(BUILD_DIR)/test_bus_asan
 	$(BUILD_DIR)/test_runner_asan
 	$(BUILD_DIR)/stress_bus_asan
 	$(BUILD_DIR)/test_bridge_asan
 	$(BUILD_DIR)/soak_asan
+	$(BUILD_DIR)/test_bridge_brutal_asan
 
-ubsan: $(BUILD_DIR)/test_arena_ubsan $(BUILD_DIR)/test_bus_ubsan $(BUILD_DIR)/test_runner_ubsan $(BUILD_DIR)/stress_bus_ubsan $(BUILD_DIR)/test_bridge_ubsan
+ubsan: $(BUILD_DIR)/test_arena_ubsan $(BUILD_DIR)/test_bus_ubsan $(BUILD_DIR)/test_runner_ubsan $(BUILD_DIR)/stress_bus_ubsan $(BUILD_DIR)/test_bridge_ubsan $(BUILD_DIR)/test_bridge_brutal_ubsan
 	$(BUILD_DIR)/test_arena_ubsan
 	$(BUILD_DIR)/test_bus_ubsan
 	$(BUILD_DIR)/test_runner_ubsan
 	$(BUILD_DIR)/stress_bus_ubsan
 	$(BUILD_DIR)/test_bridge_ubsan
+	$(BUILD_DIR)/test_bridge_brutal_ubsan
 
-bridge: $(BUILD_DIR)/test_bridge
+bridge: $(BUILD_DIR)/test_bridge $(BUILD_DIR)/test_bridge_brutal
 	$(BUILD_DIR)/test_bridge
+	$(BUILD_DIR)/test_bridge_brutal
 
 bench: $(BUILD_DIR)/bench_runtime_brutal
 	$(BUILD_DIR)/bench_runtime_brutal
@@ -113,3 +117,12 @@ $(BUILD_DIR)/test_bridge_ubsan: tests/test_bridge.c $(BRIDGE_SRC) | $(BUILD_DIR)
 
 clean:
 	rm -rf $(BUILD_DIR)
+
+$(BUILD_DIR)/test_bridge_brutal: tests/test_bridge_brutal.c $(BRIDGE_SRC) | $(BUILD_DIR)
+	$(CC) $(STDFLAGS) $(RELFLAGS) $^ -o $@
+
+$(BUILD_DIR)/test_bridge_brutal_asan: tests/test_bridge_brutal.c $(BRIDGE_SRC) | $(BUILD_DIR)
+	$(CC) $(STDFLAGS) $(ASANFLAGS) $^ -o $@
+
+$(BUILD_DIR)/test_bridge_brutal_ubsan: tests/test_bridge_brutal.c $(BRIDGE_SRC) | $(BUILD_DIR)
+	$(CC) $(STDFLAGS) $(UBSANFLAGS) $^ -o $@
