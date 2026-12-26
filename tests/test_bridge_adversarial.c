@@ -123,9 +123,75 @@ static void test_linear_exhaustion_and_clear_recovery(void) {
     c_agent_arena_destroy(&arena);
 }
 
+static void test_skipped_chunk_detected_by_fnv1a(void) {
+    c_agent_arena_t arena;
+    assert(c_agent_arena_init(&arena, 2u * 1024u * 1024u) == 0);
+
+    c_agent_bus_t bus;
+    assert(c_agent_bus_init(&bus, &arena, 1u * 1024u * 1024u) == C_AGENT_OK);
+
+    const size_t len = 2u * C_AGENT_MAX_MSG_BYTES + 4096u;
+    uint8_t *buf = (uint8_t *)malloc(len);
+    assert(buf != NULL);
+    for (size_t i = 0; i < len; ++i) {
+        buf[i] = (uint8_t)((i * 251u + 37u) & 0xFFu);
+    }
+    const uint64_t expected_hash = fnv1a_64(buf, len);
+
+    c_agent_run_result_t res = {
+        .exit_code = 0,
+        .term_signal = 0,
+        .timed_out = 0,
+        .elapsed_ms = 120u,
+        .output_len = len,
+        .output = (char *)buf
+    };
+
+    uint32_t pushed = 0;
+    assert(c_agent_bridge_publish_result(&bus, &res, &pushed) == C_AGENT_OK);
+    assert(pushed == 4u);
+
+    c_agent_frame_hdr_t hdr;
+    const void *payload = NULL;
+    assert(c_agent_bus_pop(&bus, &hdr, &payload) == C_AGENT_OK);
+    assert(hdr.msg_type == C_AGENT_MSG_RUN_META);
+
+    c_agent_run_meta_frame_t meta;
+    memcpy(&meta, payload, sizeof(meta));
+    assert(meta.chunk_count == 3u);
+    assert(meta.output_len == len);
+
+    uint8_t *rebuilt = (uint8_t *)calloc(1u, len);
+    assert(rebuilt != NULL);
+
+    size_t off = 0;
+    uint32_t consumed_chunks = 0;
+    for (uint32_t i = 0; i < meta.chunk_count; ++i) {
+        assert(c_agent_bus_pop(&bus, &hdr, &payload) == C_AGENT_OK);
+        assert(hdr.msg_type == C_AGENT_MSG_RUN_CHUNK);
+        if (i == 1u) {
+            /* Simulate dropping/skipping the middle chunk */
+            continue;
+        }
+        memcpy(rebuilt + off, payload, hdr.payload_len);
+        off += hdr.payload_len;
+        consumed_chunks++;
+    }
+
+    assert(consumed_chunks == meta.chunk_count - 1u);
+    assert(off < len);
+    assert(fnv1a_64(rebuilt, off) != expected_hash);
+    assert(fnv1a_64(rebuilt, len) != expected_hash);
+
+    free(rebuilt);
+    free(buf);
+    c_agent_arena_destroy(&arena);
+}
+
 int main(void) {
     test_peek_idempotency_and_reconstruct();
     test_linear_exhaustion_and_clear_recovery();
+    test_skipped_chunk_detected_by_fnv1a();
     printf("BRIDGE_ADVERSARIAL_OK\n");
     return 0;
 }
