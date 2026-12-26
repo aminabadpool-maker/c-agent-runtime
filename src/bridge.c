@@ -8,6 +8,10 @@ int c_agent_bridge_publish_result(c_agent_bus_t *bus,
         return C_AGENT_ERR_INVALID_ARG;
     }
 
+    const size_t saved_write_pos = bus->write_pos;
+    const size_t saved_read_pos  = bus->read_pos;
+    const size_t saved_count     = bus->count;
+
     const size_t max_chunk = C_AGENT_MAX_MSG_BYTES;
     uint32_t chunk_count = 0;
     if (res->output_len > 0 && res->output != NULL) {
@@ -35,7 +39,10 @@ int c_agent_bridge_publish_result(c_agent_bus_t *bus,
                               &meta,
                               (uint32_t)sizeof(meta));
     if (rc != C_AGENT_OK) {
-        if (out_frames_pushed) *out_frames_pushed = pushed;
+        bus->write_pos = saved_write_pos;
+        bus->read_pos  = saved_read_pos;
+        bus->count     = saved_count;
+        if (out_frames_pushed) *out_frames_pushed = 0u;
         return rc;
     }
     pushed++;
@@ -55,7 +62,9 @@ int c_agent_bridge_publish_result(c_agent_bus_t *bus,
                                   res->output + offset,
                                   len);
             if (rc != C_AGENT_OK) {
-                if (out_frames_pushed) *out_frames_pushed = pushed;
+                bus->write_pos = saved_write_pos;
+                bus->count     = saved_count;
+                if (out_frames_pushed) *out_frames_pushed = 0u;
                 return rc;
             }
             offset += (size_t)len;
