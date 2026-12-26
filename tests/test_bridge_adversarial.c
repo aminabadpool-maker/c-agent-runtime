@@ -430,6 +430,47 @@ static void test_final_flag_only_on_last_chunk(void) {
     c_agent_arena_destroy(&arena);
 }
 
+static void test_zero_output_zero_chunks_publish(void) {
+    c_agent_arena_t arena;
+    assert(c_agent_arena_init(&arena, 64u * 1024u) == 0);
+
+    c_agent_bus_t bus;
+    assert(c_agent_bus_init(&bus, &arena, 16u * 1024u) == C_AGENT_OK);
+
+    c_agent_run_result_t res = {
+        .exit_code = 0,
+        .term_signal = 0,
+        .timed_out = 0,
+        .elapsed_ms = 2u,
+        .output_len = 0u,
+        .output = NULL
+    };
+
+    uint32_t pushed = 0u;
+    assert(c_agent_bridge_publish_result(&bus, &res, &pushed) == C_AGENT_OK);
+    assert(pushed == 1u);
+    assert(bus.count == 1u);
+
+    c_agent_frame_hdr_t hdr;
+    const void *payload = NULL;
+    assert(c_agent_bus_pop(&bus, &hdr, &payload) == C_AGENT_OK);
+    assert(hdr.msg_type == C_AGENT_MSG_RUN_META);
+    assert(hdr.payload_len == sizeof(c_agent_run_meta_frame_t));
+
+    c_agent_run_meta_frame_t meta;
+    memcpy(&meta, payload, sizeof(meta));
+    assert(meta.output_len == 0u);
+    assert(meta.chunk_count == 0u);
+    assert(meta.exit_code == 0);
+    assert(meta.timed_out == 0);
+
+    assert(bus.count == 0u);
+    assert(c_agent_bus_peek(&bus, &hdr, &payload) == C_AGENT_ERR_BOUNDS);
+    assert(c_agent_bus_pop(&bus, &hdr, &payload) == C_AGENT_ERR_BOUNDS);
+
+    c_agent_arena_destroy(&arena);
+}
+
 int main(void) {
     test_peek_idempotency_and_reconstruct();
     test_linear_exhaustion_and_clear_recovery();
@@ -439,6 +480,7 @@ int main(void) {
     test_truncated_frame_payload_returns_io();
     test_swapped_chunks_detected_by_fnv1a();
     test_final_flag_only_on_last_chunk();
+    test_zero_output_zero_chunks_publish();
     printf("BRIDGE_ADVERSARIAL_OK\n");
     return 0;
 }
