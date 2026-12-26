@@ -284,14 +284,21 @@ static void test_truncated_frame_payload_returns_io(void) {
     };
     assert(c_agent_bridge_publish_result(&bus, &res, NULL) == C_AGENT_OK);
 
+    c_agent_frame_hdr_t meta_hdr;
+    const void *meta_payload = NULL;
+    assert(c_agent_bus_pop(&bus, &meta_hdr, &meta_payload) == C_AGENT_OK);
+    assert(meta_hdr.msg_type == C_AGENT_MSG_RUN_META);
+
+    size_t chunk_off = bus.read_pos;
     c_agent_frame_hdr_t full_hdr;
-    memcpy(&full_hdr, bus.base + bus.read_pos, sizeof(full_hdr));
+    memcpy(&full_hdr, bus.base + chunk_off, sizeof(full_hdr));
+    assert(full_hdr.msg_type == C_AGENT_MSG_RUN_CHUNK);
     assert(full_hdr.payload_len == sizeof(payload_buf));
 
-    /* Keep full header, but truncate remaining span below frame_sz */
+    /* Keep full chunk header, but truncate remaining span below frame_sz */
     bus.count = 1u;
-    bus.read_pos = 0u;
-    bus.write_pos = sizeof(c_agent_frame_hdr_t) + 16u;
+    bus.read_pos = chunk_off;
+    bus.write_pos = chunk_off + sizeof(c_agent_frame_hdr_t) + 16u;
 
     c_agent_frame_hdr_t hdr;
     const void *payload = NULL;
