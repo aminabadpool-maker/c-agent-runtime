@@ -31,4 +31,16 @@ int  c_agent_bus_pop(c_agent_bus_t *bus,
                      const void **out_payload);
 void c_agent_bus_clear(c_agent_bus_t *bus);
 
+
+typedef struct {
+    size_t   write_pos;
+    size_t   read_pos;
+    size_t   count;
+    uint64_t generation;
+} c_agent_bus_mark_t;
+
+int  c_agent_bus_reserve_total(c_agent_bus_t *bus, size_t total_bytes);
+void c_agent_bus_mark(const c_agent_bus_t *bus, c_agent_bus_mark_t *out_mark);
+int  c_agent_bus_restore(c_agent_bus_t *bus, const c_agent_bus_mark_t *mark);
+
 #endif
