@@ -513,6 +513,112 @@ static void test_non_null_output_with_zero_len_publish(void) {
     c_agent_arena_destroy(&arena);
 }
 
+static void test_heavy_multi_cycle_soak_and_oversized_payload_bounds(void) {
+    c_agent_arena_t arena;
+    assert(c_agent_arena_init(&arena, 8u * 1024u * 1024u) == 0);
+
+    c_agent_bus_t bus;
+    assert(c_agent_bus_init(&bus, &arena, 2u * 1024u * 1024u) == C_AGENT_OK);
+
+    /* 1. Oversized payload_len in raw frame header must be rejected with C_AGENT_ERR_BOUNDS */
+    c_agent_frame_hdr_t bad_hdr;
+    memset(&bad_hdr, 0, sizeof(bad_hdr));
+    bad_hdr.magic = C_AGENT_FRAME_MAGIC;
+    bad_hdr.version = C_AGENT_ABI_VERSION;
+    bad_hdr.msg_type = C_AGENT_MSG_RUN_CHUNK;
+    bad_hdr.payload_len = (uint32_t)(C_AGENT_MAX_MSG_BYTES + 1u);
+
+    bus.read_pos = 0u;
+    bus.write_pos = sizeof(bad_hdr) + 64u;
+    bus.count = 1u;
+    memcpy(bus.base, &bad_hdr, sizeof(bad_hdr));
+
+    c_agent_frame_hdr_t out_hdr;
+    const void *out_payload = NULL;
+    assert(c_agent_bus_peek(&bus, &out_hdr, &out_payload) == C_AGENT_ERR_BOUNDS);
+    assert(c_agent_bus_pop(&bus, &out_hdr, &out_payload) == C_AGENT_ERR_BOUNDS);
+
+    bad_hdr.payload_len = UINT32_MAX;
+    bus.read_pos = 0u;
+    bus.write_pos = sizeof(bad_hdr) + 64u;
+    bus.count = 1u;
+    memcpy(bus.base, &bad_hdr, sizeof(bad_hdr));
+    assert(c_agent_bus_peek(&bus, &out_hdr, &out_payload) == C_AGENT_ERR_BOUNDS);
+    assert(c_agent_bus_pop(&bus, &out_hdr, &out_payload) == C_AGENT_ERR_BOUNDS);
+
+    /* 2. Heavy 200-cycle multi-chunk publish, FNV-1a integrity, and linear-bus clear soak */
+    uint64_t rng = 0xD1B54A32D192ED03ULL;
+    const size_t max_len = 3u * C_AGENT_MAX_MSG_BYTES + 12345u;
+    uint8_t *buf = (uint8_t *)malloc(max_len);
+    uint8_t *reassembled = (uint8_t *)malloc(max_len);
+    assert(buf != NULL && reassembled != NULL);
+
+    for (uint32_t cycle = 0u; cycle < 200u; ++cycle) {
+        c_agent_bus_clear(&bus);
+
+        size_t len = 0u;
+        if (cycle % 17u == 0u) {
+            len = 0u;
+        } else if (cycle % 5u == 0u) {
+            len = (size_t)C_AGENT_MAX_MSG_BYTES;
+        } else {
+            len = (size_t)(cycle * 9973u + 137u) % max_len;
+            if (len == 0u) len = 1u;
+        }
+
+        for (size_t i = 0u; i < len; ++i) {
+            rng ^= rng >> 12;
+            rng ^= rng << 25;
+            rng ^= rng >> 27;
+            buf[i] = (uint8_t)((rng * 2685821657736338717ULL) >> 56);
+        }
+        const uint64_t expected_hash = fnv1a_64(buf, len);
+
+        c_agent_run_result_t res = {
+            .exit_code = (int)(cycle % 3u),
+            .term_signal = 0,
+            .timed_out = 0,
+            .elapsed_ms = cycle + 1u,
+            .output_len = len,
+            .output = (len == 0u) ? NULL : (char *)buf
+        };
+
+        uint32_t pushed = 0u;
+        c_agent_status_t st = c_agent_bridge_publish_result(&bus, &res, &pushed);
+        assert(st == C_AGENT_OK);
+
+        c_agent_frame_hdr_t meta_hdr;
+        const void *meta_payload = NULL;
+        assert(c_agent_bus_pop(&bus, &meta_hdr, &meta_payload) == C_AGENT_OK);
+        assert(meta_hdr.msg_type == C_AGENT_MSG_RUN_META);
+
+        c_agent_run_meta_frame_t meta;
+        memcpy(&meta, meta_payload, sizeof(meta));
+        assert(meta.output_len == len);
+
+        size_t offset = 0u;
+        for (uint32_t c = 0u; c < meta.chunk_count; ++c) {
+            c_agent_frame_hdr_t ch_hdr;
+            const void *ch_payload = NULL;
+            assert(c_agent_bus_pop(&bus, &ch_hdr, &ch_payload) == C_AGENT_OK);
+            assert(ch_hdr.msg_type == C_AGENT_MSG_RUN_CHUNK);
+            assert(ch_hdr.payload_len <= C_AGENT_MAX_MSG_BYTES);
+            assert(offset + ch_hdr.payload_len <= len);
+            memcpy(reassembled + offset, ch_payload, ch_hdr.payload_len);
+            offset += ch_hdr.payload_len;
+
+            int has_final = (ch_hdr.flags & C_AGENT_CHUNK_FLAG_FINAL) != 0;
+            assert(has_final == (c + 1u == meta.chunk_count ? 1 : 0));
+        }
+        assert(offset == len);
+        assert(fnv1a_64(reassembled, len) == expected_hash);
+    }
+
+    free(reassembled);
+    free(buf);
+    c_agent_arena_destroy(&arena);
+}
+
 int main(void) {
     test_peek_idempotency_and_reconstruct();
     test_linear_exhaustion_and_clear_recovery();
@@ -524,6 +630,7 @@ int main(void) {
     test_final_flag_only_on_last_chunk();
     test_zero_output_zero_chunks_publish();
     test_non_null_output_with_zero_len_publish();
+    test_heavy_multi_cycle_soak_and_oversized_payload_bounds();
     printf("BRIDGE_ADVERSARIAL_OK\n");
     return 0;
 }
