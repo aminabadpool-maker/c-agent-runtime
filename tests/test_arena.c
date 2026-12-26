@@ -27,7 +27,7 @@ int main(void) {
     c_agent_arena_destroy(&a);
 
     /* Static buffer mode */
-    uint8_t slab[256];
+    _Alignas(16) uint8_t slab[256];
     c_agent_arena_t sa;
     assert(c_agent_arena_init_static(&sa, slab, sizeof(slab)) == 0);
     void *sp = c_agent_arena_alloc(&sa, 64, 16);
