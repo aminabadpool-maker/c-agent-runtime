@@ -1,5 +1,6 @@
 #include "../include/c_agent_bridge.h"
 #include <assert.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -98,9 +99,73 @@ static void test_bridge_bounds_on_small_bus(void) {
     c_agent_arena_destroy(&arena);
 }
 
+static void test_bridge_timeout_and_signal_meta(void) {
+    c_agent_arena_t arena;
+    assert(c_agent_arena_init(&arena, 64u * 1024u) == 0);
+
+    c_agent_bus_t bus;
+    assert(c_agent_bus_init(&bus, &arena, 16u * 1024u) == C_AGENT_OK);
+
+    c_agent_run_result_t timeout_res = {
+        .exit_code = 124,
+        .term_signal = SIGTERM,
+        .timed_out = 1,
+        .elapsed_ms = 5003,
+        .output_len = 0,
+        .output = NULL
+    };
+
+    uint32_t pushed = 0;
+    assert(c_agent_bridge_publish_result(&bus, &timeout_res, &pushed) == C_AGENT_OK);
+    assert(pushed == 1u);
+
+    c_agent_frame_hdr_t hdr;
+    const void *payload = NULL;
+    assert(c_agent_bus_pop(&bus, &hdr, &payload) == C_AGENT_OK);
+    assert(hdr.msg_type == C_AGENT_MSG_RUN_META);
+    assert(hdr.payload_len == sizeof(c_agent_run_meta_frame_t));
+
+    c_agent_run_meta_frame_t meta;
+    memcpy(&meta, payload, sizeof(meta));
+    assert(meta.exit_code == 124);
+    assert(meta.term_signal == SIGTERM);
+    assert(meta.timed_out == 1u);
+    assert(meta.chunk_count == 0u);
+    assert(meta.output_len == 0u);
+    assert(meta.elapsed_ms == 5003u);
+
+    c_agent_run_result_t sigkill_res = {
+        .exit_code = -1,
+        .term_signal = SIGKILL,
+        .timed_out = 0,
+        .elapsed_ms = 87,
+        .output_len = 0,
+        .output = ""
+    };
+
+    pushed = 0;
+    assert(c_agent_bridge_publish_result(&bus, &sigkill_res, &pushed) == C_AGENT_OK);
+    assert(pushed == 1u);
+
+    assert(c_agent_bus_pop(&bus, &hdr, &payload) == C_AGENT_OK);
+    assert(hdr.msg_type == C_AGENT_MSG_RUN_META);
+    assert(hdr.payload_len == sizeof(c_agent_run_meta_frame_t));
+
+    memcpy(&meta, payload, sizeof(meta));
+    assert(meta.exit_code == -1);
+    assert(meta.term_signal == SIGKILL);
+    assert(meta.timed_out == 0u);
+    assert(meta.chunk_count == 0u);
+    assert(meta.output_len == 0u);
+    assert(meta.elapsed_ms == 87u);
+
+    c_agent_arena_destroy(&arena);
+}
+
 int main(void) {
     test_bridge_chunked_output();
     test_bridge_bounds_on_small_bus();
+    test_bridge_timeout_and_signal_meta();
     printf("BRIDGE_OK\n");
     return 0;
 }
