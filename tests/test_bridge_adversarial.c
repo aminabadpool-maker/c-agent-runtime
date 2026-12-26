@@ -308,6 +308,74 @@ static void test_truncated_frame_payload_returns_io(void) {
     c_agent_arena_destroy(&arena);
 }
 
+static void test_swapped_chunks_detected_by_fnv1a(void) {
+    c_agent_arena_t arena;
+    assert(c_agent_arena_init(&arena, 2u * 1024u * 1024u) == 0);
+
+    c_agent_bus_t bus;
+    assert(c_agent_bus_init(&bus, &arena, 1u * 1024u * 1024u) == C_AGENT_OK);
+
+    const size_t len = C_AGENT_MAX_MSG_BYTES + 4096u;
+    uint8_t *buf = (uint8_t *)malloc(len);
+    assert(buf != NULL);
+    for (size_t i = 0; i < len; ++i) {
+        buf[i] = (uint8_t)((i * 197u + 13u) & 0xFFu);
+    }
+    const uint64_t expected_hash = fnv1a_64(buf, len);
+
+    c_agent_run_result_t res = {
+        .exit_code = 0,
+        .term_signal = 0,
+        .timed_out = 0,
+        .elapsed_ms = 55u,
+        .output_len = len,
+        .output = (char *)buf
+    };
+
+    uint32_t pushed = 0;
+    assert(c_agent_bridge_publish_result(&bus, &res, &pushed) == C_AGENT_OK);
+    assert(pushed == 3u);
+
+    c_agent_frame_hdr_t meta_hdr;
+    const void *meta_payload = NULL;
+    assert(c_agent_bus_pop(&bus, &meta_hdr, &meta_payload) == C_AGENT_OK);
+    assert(meta_hdr.msg_type == C_AGENT_MSG_RUN_META);
+
+    c_agent_run_meta_frame_t meta;
+    memcpy(&meta, meta_payload, sizeof(meta));
+    assert(meta.chunk_count == 2u);
+    assert(meta.output_len == len);
+
+    c_agent_frame_hdr_t h0, h1;
+    const void *p0 = NULL, *p1 = NULL;
+    assert(c_agent_bus_pop(&bus, &h0, &p0) == C_AGENT_OK);
+    assert(c_agent_bus_pop(&bus, &h1, &p1) == C_AGENT_OK);
+    assert(h0.msg_type == C_AGENT_MSG_RUN_CHUNK);
+    assert(h1.msg_type == C_AGENT_MSG_RUN_CHUNK);
+    assert(h0.payload_len == C_AGENT_MAX_MSG_BYTES);
+    assert(h1.payload_len == 4096u);
+
+    /* Reassemble in swapped order: chunk 1 before chunk 0 */
+    uint8_t *swapped = (uint8_t *)malloc(len);
+    assert(swapped != NULL);
+    memcpy(swapped, p1, h1.payload_len);
+    memcpy(swapped + h1.payload_len, p0, h0.payload_len);
+
+    assert(fnv1a_64(swapped, len) != expected_hash);
+
+    /* Sanity check: original order matches */
+    uint8_t *ordered = (uint8_t *)malloc(len);
+    assert(ordered != NULL);
+    memcpy(ordered, p0, h0.payload_len);
+    memcpy(ordered + h0.payload_len, p1, h1.payload_len);
+    assert(fnv1a_64(ordered, len) == expected_hash);
+
+    free(ordered);
+    free(swapped);
+    free(buf);
+    c_agent_arena_destroy(&arena);
+}
+
 int main(void) {
     test_peek_idempotency_and_reconstruct();
     test_linear_exhaustion_and_clear_recovery();
@@ -315,6 +383,7 @@ int main(void) {
     test_corrupted_header_magic_and_version_returns_io();
     test_truncated_header_remainder_returns_io();
     test_truncated_frame_payload_returns_io();
+    test_swapped_chunks_detected_by_fnv1a();
     printf("BRIDGE_ADVERSARIAL_OK\n");
     return 0;
 }
