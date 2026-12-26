@@ -264,12 +264,50 @@ static void test_truncated_header_remainder_returns_io(void) {
     c_agent_arena_destroy(&arena);
 }
 
+static void test_truncated_frame_payload_returns_io(void) {
+    c_agent_arena_t arena;
+    assert(c_agent_arena_init(&arena, 64u * 1024u) == 0);
+
+    c_agent_bus_t bus;
+    assert(c_agent_bus_init(&bus, &arena, 16u * 1024u) == C_AGENT_OK);
+
+    char payload_buf[512];
+    memset(payload_buf, 'A', sizeof(payload_buf));
+
+    c_agent_run_result_t res = {
+        .exit_code = 0,
+        .term_signal = 0,
+        .timed_out = 0,
+        .elapsed_ms = 9u,
+        .output_len = sizeof(payload_buf),
+        .output = payload_buf
+    };
+    assert(c_agent_bridge_publish_result(&bus, &res, NULL) == C_AGENT_OK);
+
+    c_agent_frame_hdr_t full_hdr;
+    memcpy(&full_hdr, bus.base + bus.read_pos, sizeof(full_hdr));
+    assert(full_hdr.payload_len == sizeof(payload_buf));
+
+    /* Keep full header, but truncate remaining span below frame_sz */
+    bus.count = 1u;
+    bus.read_pos = 0u;
+    bus.write_pos = sizeof(c_agent_frame_hdr_t) + 16u;
+
+    c_agent_frame_hdr_t hdr;
+    const void *payload = NULL;
+    assert(c_agent_bus_peek(&bus, &hdr, &payload) == C_AGENT_ERR_IO);
+    assert(c_agent_bus_pop(&bus, &hdr, &payload) == C_AGENT_ERR_IO);
+
+    c_agent_arena_destroy(&arena);
+}
+
 int main(void) {
     test_peek_idempotency_and_reconstruct();
     test_linear_exhaustion_and_clear_recovery();
     test_skipped_chunk_detected_by_fnv1a();
     test_corrupted_header_magic_and_version_returns_io();
     test_truncated_header_remainder_returns_io();
+    test_truncated_frame_payload_returns_io();
     printf("BRIDGE_ADVERSARIAL_OK\n");
     return 0;
 }
