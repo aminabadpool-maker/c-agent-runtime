@@ -229,11 +229,47 @@ static void test_corrupted_header_magic_and_version_returns_io(void) {
     c_agent_arena_destroy(&arena);
 }
 
+static void test_truncated_header_remainder_returns_io(void) {
+    c_agent_arena_t arena;
+    assert(c_agent_arena_init(&arena, 64u * 1024u) == 0);
+
+    c_agent_bus_t bus;
+    assert(c_agent_bus_init(&bus, &arena, 16u * 1024u) == C_AGENT_OK);
+
+    c_agent_run_result_t res = {
+        .exit_code = 0,
+        .term_signal = 0,
+        .timed_out = 0,
+        .elapsed_ms = 3u,
+        .output_len = 0,
+        .output = NULL
+    };
+    assert(c_agent_bridge_publish_result(&bus, &res, NULL) == C_AGENT_OK);
+
+    /* Simulate a non-empty bus whose remaining span is shorter than a frame header */
+    bus.count = 1u;
+    bus.read_pos = 0u;
+    bus.write_pos = (size_t)(sizeof(c_agent_frame_hdr_t) - 1u);
+
+    c_agent_frame_hdr_t hdr;
+    const void *payload = NULL;
+    assert(c_agent_bus_peek(&bus, &hdr, &payload) == C_AGENT_ERR_IO);
+    assert(c_agent_bus_pop(&bus, &hdr, &payload) == C_AGENT_ERR_IO);
+
+    /* Boundary check: 0 remaining bytes with count > 0 also returns C_AGENT_ERR_BOUNDS */
+    bus.write_pos = 0u;
+    assert(c_agent_bus_peek(&bus, &hdr, &payload) == C_AGENT_ERR_BOUNDS);
+    assert(c_agent_bus_pop(&bus, &hdr, &payload) == C_AGENT_ERR_BOUNDS);
+
+    c_agent_arena_destroy(&arena);
+}
+
 int main(void) {
     test_peek_idempotency_and_reconstruct();
     test_linear_exhaustion_and_clear_recovery();
     test_skipped_chunk_detected_by_fnv1a();
     test_corrupted_header_magic_and_version_returns_io();
+    test_truncated_header_remainder_returns_io();
     printf("BRIDGE_ADVERSARIAL_OK\n");
     return 0;
 }
