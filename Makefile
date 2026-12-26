@@ -7,33 +7,40 @@ UBSANFLAGS:= $(SAN_BASE) -fsanitize=undefined
 
 BUILD_DIR := build
 
-ARENA_SRC := src/arena.c
-BUS_SRC   := src/frame_bus.c $(ARENA_SRC)
-RUNNER_SRC:= src/runner.c
+ARENA_SRC  := src/arena.c
+BUS_SRC    := src/frame_bus.c $(ARENA_SRC)
+RUNNER_SRC := src/runner.c
+BRIDGE_SRC := src/bridge.c $(BUS_SRC) $(RUNNER_SRC)
 
-.PHONY: all release asan ubsan bench soak clean
+.PHONY: all release asan ubsan bench soak bridge clean
 
 all: release
 
-release: $(BUILD_DIR)/guard_abi $(BUILD_DIR)/test_arena $(BUILD_DIR)/test_bus $(BUILD_DIR)/test_runner $(BUILD_DIR)/stress_bus
+release: $(BUILD_DIR)/guard_abi $(BUILD_DIR)/test_arena $(BUILD_DIR)/test_bus $(BUILD_DIR)/test_runner $(BUILD_DIR)/stress_bus $(BUILD_DIR)/test_bridge
 	$(BUILD_DIR)/guard_abi
 	$(BUILD_DIR)/test_arena
 	$(BUILD_DIR)/test_bus
 	$(BUILD_DIR)/test_runner
 	$(BUILD_DIR)/stress_bus
+	$(BUILD_DIR)/test_bridge
 
-asan: $(BUILD_DIR)/test_arena_asan $(BUILD_DIR)/test_bus_asan $(BUILD_DIR)/test_runner_asan $(BUILD_DIR)/stress_bus_asan $(BUILD_DIR)/soak_asan
+asan: $(BUILD_DIR)/test_arena_asan $(BUILD_DIR)/test_bus_asan $(BUILD_DIR)/test_runner_asan $(BUILD_DIR)/stress_bus_asan $(BUILD_DIR)/test_bridge_asan $(BUILD_DIR)/soak_asan
 	$(BUILD_DIR)/test_arena_asan
 	$(BUILD_DIR)/test_bus_asan
 	$(BUILD_DIR)/test_runner_asan
 	$(BUILD_DIR)/stress_bus_asan
+	$(BUILD_DIR)/test_bridge_asan
 	$(BUILD_DIR)/soak_asan
 
-ubsan: $(BUILD_DIR)/test_arena_ubsan $(BUILD_DIR)/test_bus_ubsan $(BUILD_DIR)/test_runner_ubsan $(BUILD_DIR)/stress_bus_ubsan
+ubsan: $(BUILD_DIR)/test_arena_ubsan $(BUILD_DIR)/test_bus_ubsan $(BUILD_DIR)/test_runner_ubsan $(BUILD_DIR)/stress_bus_ubsan $(BUILD_DIR)/test_bridge_ubsan
 	$(BUILD_DIR)/test_arena_ubsan
 	$(BUILD_DIR)/test_bus_ubsan
 	$(BUILD_DIR)/test_runner_ubsan
 	$(BUILD_DIR)/stress_bus_ubsan
+	$(BUILD_DIR)/test_bridge_ubsan
+
+bridge: $(BUILD_DIR)/test_bridge
+	$(BUILD_DIR)/test_bridge
 
 bench: $(BUILD_DIR)/bench_runtime_brutal
 	$(BUILD_DIR)/bench_runtime_brutal
@@ -60,6 +67,9 @@ $(BUILD_DIR)/test_runner: tests/test_runner.c $(RUNNER_SRC) | $(BUILD_DIR)
 $(BUILD_DIR)/stress_bus: tests/stress_bus.c $(BUS_SRC) | $(BUILD_DIR)
 	$(CC) $(STDFLAGS) $(RELFLAGS) $^ -o $@
 
+$(BUILD_DIR)/test_bridge: tests/test_bridge.c $(BRIDGE_SRC) | $(BUILD_DIR)
+	$(CC) $(STDFLAGS) $(RELFLAGS) $^ -o $@
+
 $(BUILD_DIR)/bench_runtime_brutal: tests/bench_runtime_brutal.c $(BUS_SRC) $(RUNNER_SRC) | $(BUILD_DIR)
 	$(CC) $(STDFLAGS) $(RELFLAGS) $^ -o $@
 
@@ -79,6 +89,9 @@ $(BUILD_DIR)/test_runner_asan: tests/test_runner.c $(RUNNER_SRC) | $(BUILD_DIR)
 $(BUILD_DIR)/stress_bus_asan: tests/stress_bus.c $(BUS_SRC) | $(BUILD_DIR)
 	$(CC) $(STDFLAGS) $(ASANFLAGS) $^ -o $@
 
+$(BUILD_DIR)/test_bridge_asan: tests/test_bridge.c $(BRIDGE_SRC) | $(BUILD_DIR)
+	$(CC) $(STDFLAGS) $(ASANFLAGS) $^ -o $@
+
 $(BUILD_DIR)/soak_asan: tests/soak_and_backpressure.c $(BUS_SRC) $(RUNNER_SRC) | $(BUILD_DIR)
 	$(CC) $(STDFLAGS) $(ASANFLAGS) $^ -o $@
 
@@ -93,6 +106,9 @@ $(BUILD_DIR)/test_runner_ubsan: tests/test_runner.c $(RUNNER_SRC) | $(BUILD_DIR)
 	$(CC) $(STDFLAGS) $(UBSANFLAGS) $^ -o $@
 
 $(BUILD_DIR)/stress_bus_ubsan: tests/stress_bus.c $(BUS_SRC) | $(BUILD_DIR)
+	$(CC) $(STDFLAGS) $(UBSANFLAGS) $^ -o $@
+
+$(BUILD_DIR)/test_bridge_ubsan: tests/test_bridge.c $(BRIDGE_SRC) | $(BUILD_DIR)
 	$(CC) $(STDFLAGS) $(UBSANFLAGS) $^ -o $@
 
 clean:

@@ -1,0 +1,106 @@
+#include "../include/c_agent_bridge.h"
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static void test_bridge_chunked_output(void) {
+    c_agent_arena_t arena;
+    assert(c_agent_arena_init(&arena, 2u * 1024u * 1024u) == 0);
+
+    c_agent_bus_t bus;
+    assert(c_agent_bus_init(&bus, &arena, 1u * 1024u * 1024u) == C_AGENT_OK);
+
+    const char *sh_bin = "/data/data/com.termux/files/usr/bin/sh";
+    char *argv[] = {
+        (char *)"sh", (char *)"-c",
+        (char *)"i=0; while [ $i -lt 10000 ]; do printf 'chunk_line_%04d_abcdef\\n' \"$i\"; i=$((i+1)); done",
+        NULL
+    };
+
+    c_agent_run_opts_t opts = {
+        .bin = sh_bin,
+        .argv = argv,
+        .timeout_ms = 5000,
+        .max_output_bytes = 1024u * 1024u
+    };
+
+    c_agent_run_result_t res;
+    memset(&res, 0, sizeof(res));
+    assert(c_agent_run_tool(&opts, &res) == 0);
+    assert(res.exit_code == 0);
+    assert(res.output_len > C_AGENT_MAX_MSG_BYTES);
+
+    uint32_t pushed = 0;
+    assert(c_agent_bridge_publish_result(&bus, &res, &pushed) == C_AGENT_OK);
+    assert(pushed >= 2u);
+
+    c_agent_frame_hdr_t hdr;
+    const void *payload = NULL;
+    assert(c_agent_bus_pop(&bus, &hdr, &payload) == C_AGENT_OK);
+    assert(hdr.msg_type == C_AGENT_MSG_RUN_META);
+    assert(hdr.payload_len == sizeof(c_agent_run_meta_frame_t));
+
+    c_agent_run_meta_frame_t meta;
+    memcpy(&meta, payload, sizeof(meta));
+    assert(meta.exit_code == 0);
+    assert(meta.timed_out == 0u);
+    assert(meta.output_len == res.output_len);
+    assert(meta.chunk_count == pushed - 1u);
+
+    char *rebuilt = (char *)malloc(res.output_len + 1u);
+    assert(rebuilt != NULL);
+    size_t off = 0;
+    for (uint32_t i = 0; i < meta.chunk_count; ++i) {
+        assert(c_agent_bus_pop(&bus, &hdr, &payload) == C_AGENT_OK);
+        assert(hdr.msg_type == C_AGENT_MSG_RUN_CHUNK);
+        assert(hdr.payload_len <= C_AGENT_MAX_MSG_BYTES);
+        assert((hdr.flags & 0x7FFFFFFFu) == i);
+        int is_final = (hdr.flags & C_AGENT_CHUNK_FLAG_FINAL) != 0;
+        assert(is_final == (i + 1u == meta.chunk_count));
+        memcpy(rebuilt + off, payload, hdr.payload_len);
+        off += hdr.payload_len;
+    }
+    rebuilt[off] = '\0';
+    assert(off == res.output_len);
+    assert(memcmp(rebuilt, res.output, res.output_len) == 0);
+
+    free(rebuilt);
+    c_agent_run_result_free(&res);
+    c_agent_arena_destroy(&arena);
+}
+
+static void test_bridge_bounds_on_small_bus(void) {
+    c_agent_arena_t arena;
+    assert(c_agent_arena_init(&arena, 64u * 1024u) == 0);
+
+    c_agent_bus_t bus;
+    assert(c_agent_bus_init(&bus, &arena, 256u) == C_AGENT_OK);
+
+    char big[2048];
+    memset(big, 'X', sizeof(big) - 1u);
+    big[sizeof(big) - 1u] = '\0';
+
+    c_agent_run_result_t res = {
+        .exit_code = 7,
+        .term_signal = 0,
+        .timed_out = 0,
+        .elapsed_ms = 12,
+        .output_len = sizeof(big) - 1u,
+        .output = big
+    };
+
+    uint32_t pushed = 0;
+    int rc = c_agent_bridge_publish_result(&bus, &res, &pushed);
+    assert(rc == C_AGENT_ERR_BOUNDS);
+    assert(pushed >= 1u);
+
+    c_agent_arena_destroy(&arena);
+}
+
+int main(void) {
+    test_bridge_chunked_output();
+    test_bridge_bounds_on_small_bus();
+    printf("BRIDGE_OK\n");
+    return 0;
+}
