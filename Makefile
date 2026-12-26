@@ -1,29 +1,99 @@
-CC ?= cc
-CFLAGS := -std=c11 -O2 -Wall -Wextra -Werror -Iinclude
-SAN_FLAGS := -fsanitize=address,undefined -fno-omit-frame-pointer -g
+CC        ?= cc
+STDFLAGS  := -std=c11 -Wall -Wextra -Werror -Iinclude
+RELFLAGS  := -O3
+SAN_BASE  := -O1 -g -fno-omit-frame-pointer
+ASANFLAGS := $(SAN_BASE) -fsanitize=address,undefined
+UBSANFLAGS:= $(SAN_BASE) -fsanitize=undefined
 
-.PHONY: all test san clean
+BUILD_DIR := build
 
-all: guard_abi test_arena
+ARENA_SRC := src/arena.c
+BUS_SRC   := src/frame_bus.c $(ARENA_SRC)
+RUNNER_SRC:= src/runner.c
 
-guard_abi: tests/guard_abi.c include/c_agent_abi.h
-	mkdir -p build
-	$(CC) $(CFLAGS) $< -o build/guard_abi
+.PHONY: all release asan ubsan bench soak clean
 
-test_arena: tests/test_arena.c src/arena.c include/c_agent_arena.h
-	mkdir -p build
-	$(CC) $(CFLAGS) tests/test_arena.c src/arena.c -o build/test_arena
+all: release
 
-test: all
-	./build/guard_abi
-	./build/test_arena
+release: $(BUILD_DIR)/guard_abi $(BUILD_DIR)/test_arena $(BUILD_DIR)/test_bus $(BUILD_DIR)/test_runner $(BUILD_DIR)/stress_bus
+	$(BUILD_DIR)/guard_abi
+	$(BUILD_DIR)/test_arena
+	$(BUILD_DIR)/test_bus
+	$(BUILD_DIR)/test_runner
+	$(BUILD_DIR)/stress_bus
 
-san:
-	mkdir -p build
-	$(CC) -std=c11 -O1 -Wall -Wextra -Werror $(SAN_FLAGS) -Iinclude tests/guard_abi.c -o build/guard_abi_san
-	$(CC) -std=c11 -O1 -Wall -Wextra -Werror $(SAN_FLAGS) -Iinclude tests/test_arena.c src/arena.c -o build/test_arena_san
-	./build/guard_abi_san
-	./build/test_arena_san
+asan: $(BUILD_DIR)/test_arena_asan $(BUILD_DIR)/test_bus_asan $(BUILD_DIR)/test_runner_asan $(BUILD_DIR)/stress_bus_asan $(BUILD_DIR)/soak_asan
+	$(BUILD_DIR)/test_arena_asan
+	$(BUILD_DIR)/test_bus_asan
+	$(BUILD_DIR)/test_runner_asan
+	$(BUILD_DIR)/stress_bus_asan
+	$(BUILD_DIR)/soak_asan
+
+ubsan: $(BUILD_DIR)/test_arena_ubsan $(BUILD_DIR)/test_bus_ubsan $(BUILD_DIR)/test_runner_ubsan $(BUILD_DIR)/stress_bus_ubsan
+	$(BUILD_DIR)/test_arena_ubsan
+	$(BUILD_DIR)/test_bus_ubsan
+	$(BUILD_DIR)/test_runner_ubsan
+	$(BUILD_DIR)/stress_bus_ubsan
+
+bench: $(BUILD_DIR)/bench_runtime_brutal
+	$(BUILD_DIR)/bench_runtime_brutal
+
+soak: $(BUILD_DIR)/soak_and_backpressure
+	$(BUILD_DIR)/soak_and_backpressure
+
+$(BUILD_DIR):
+	mkdir -p $(BUILD_DIR)
+
+# Release builds
+$(BUILD_DIR)/guard_abi: tests/guard_abi.c | $(BUILD_DIR)
+	$(CC) $(STDFLAGS) $(RELFLAGS) $< -o $@
+
+$(BUILD_DIR)/test_arena: tests/test_arena.c $(ARENA_SRC) | $(BUILD_DIR)
+	$(CC) $(STDFLAGS) $(RELFLAGS) $^ -o $@
+
+$(BUILD_DIR)/test_bus: tests/test_bus.c $(BUS_SRC) | $(BUILD_DIR)
+	$(CC) $(STDFLAGS) $(RELFLAGS) $^ -o $@
+
+$(BUILD_DIR)/test_runner: tests/test_runner.c $(RUNNER_SRC) | $(BUILD_DIR)
+	$(CC) $(STDFLAGS) $(RELFLAGS) $^ -o $@
+
+$(BUILD_DIR)/stress_bus: tests/stress_bus.c $(BUS_SRC) | $(BUILD_DIR)
+	$(CC) $(STDFLAGS) $(RELFLAGS) $^ -o $@
+
+$(BUILD_DIR)/bench_runtime_brutal: tests/bench_runtime_brutal.c $(BUS_SRC) $(RUNNER_SRC) | $(BUILD_DIR)
+	$(CC) $(STDFLAGS) $(RELFLAGS) $^ -o $@
+
+$(BUILD_DIR)/soak_and_backpressure: tests/soak_and_backpressure.c $(BUS_SRC) $(RUNNER_SRC) | $(BUILD_DIR)
+	$(CC) $(STDFLAGS) $(RELFLAGS) $^ -o $@
+
+# ASan + UBSan builds
+$(BUILD_DIR)/test_arena_asan: tests/test_arena.c $(ARENA_SRC) | $(BUILD_DIR)
+	$(CC) $(STDFLAGS) $(ASANFLAGS) $^ -o $@
+
+$(BUILD_DIR)/test_bus_asan: tests/test_bus.c $(BUS_SRC) | $(BUILD_DIR)
+	$(CC) $(STDFLAGS) $(ASANFLAGS) $^ -o $@
+
+$(BUILD_DIR)/test_runner_asan: tests/test_runner.c $(RUNNER_SRC) | $(BUILD_DIR)
+	$(CC) $(STDFLAGS) $(ASANFLAGS) $^ -o $@
+
+$(BUILD_DIR)/stress_bus_asan: tests/stress_bus.c $(BUS_SRC) | $(BUILD_DIR)
+	$(CC) $(STDFLAGS) $(ASANFLAGS) $^ -o $@
+
+$(BUILD_DIR)/soak_asan: tests/soak_and_backpressure.c $(BUS_SRC) $(RUNNER_SRC) | $(BUILD_DIR)
+	$(CC) $(STDFLAGS) $(ASANFLAGS) $^ -o $@
+
+# UBSan builds
+$(BUILD_DIR)/test_arena_ubsan: tests/test_arena.c $(ARENA_SRC) | $(BUILD_DIR)
+	$(CC) $(STDFLAGS) $(UBSANFLAGS) $^ -o $@
+
+$(BUILD_DIR)/test_bus_ubsan: tests/test_bus.c $(BUS_SRC) | $(BUILD_DIR)
+	$(CC) $(STDFLAGS) $(UBSANFLAGS) $^ -o $@
+
+$(BUILD_DIR)/test_runner_ubsan: tests/test_runner.c $(RUNNER_SRC) | $(BUILD_DIR)
+	$(CC) $(STDFLAGS) $(UBSANFLAGS) $^ -o $@
+
+$(BUILD_DIR)/stress_bus_ubsan: tests/stress_bus.c $(BUS_SRC) | $(BUILD_DIR)
+	$(CC) $(STDFLAGS) $(UBSANFLAGS) $^ -o $@
 
 clean:
-	rm -rf build
+	rm -rf $(BUILD_DIR)
