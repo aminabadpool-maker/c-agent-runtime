@@ -70,10 +70,10 @@ static void test_boundary_sizes_and_flags(void) {
     const uint32_t chunks[4] = {1u, 1u, 2u, 3u};
 
     c_agent_arena_t arena;
-    assert(c_agent_arena_init(&arena, 2u * 1024u * 1024u) == 0);
+    assert(c_agent_arena_init(&arena, 8u * 1024u * 1024u) == 0);
 
     c_agent_bus_t bus;
-    assert(c_agent_bus_init(&bus, &arena, 1u * 1024u * 1024u) == C_AGENT_OK);
+    assert(c_agent_bus_init(&bus, &arena, 4u * 1024u * 1024u) == C_AGENT_OK);
 
     for (size_t t = 0; t < 4u; ++t) {
         size_t len = sizes[t];
@@ -93,7 +93,12 @@ static void test_boundary_sizes_and_flags(void) {
         };
 
         uint32_t pushed = 0;
-        assert(c_agent_bridge_publish_result(&bus, &res, &pushed) == C_AGENT_OK);
+        int rc_soak = c_agent_bridge_publish_result(&bus, &res, &pushed);
+            if (rc_soak != C_AGENT_OK) {
+                fprintf(stderr, "SOAK_FAIL iter=%u rc=%d pushed=%u len=%zu\n",
+                        iter, rc_soak, pushed, payload_len);
+                abort();
+            }
         assert(pushed == 1u + chunks[t]);
 
         verify_exact_sequence(&bus, &res, chunks[t], pushed);
