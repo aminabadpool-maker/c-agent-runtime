@@ -11,6 +11,8 @@ static void drain_bus_all(c_agent_bus_t *bus) {
     const void *payload = NULL;
     while (c_agent_bus_pop(bus, &hdr, &payload) == C_AGENT_OK) {
     }
+    /* frame_bus is linear (write_pos is not reclaimed on pop alone) */
+    c_agent_bus_clear(bus);
 }
 
 static void verify_exact_sequence(c_agent_bus_t *bus,
