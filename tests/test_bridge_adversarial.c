@@ -380,6 +380,56 @@ static void test_swapped_chunks_detected_by_fnv1a(void) {
     c_agent_arena_destroy(&arena);
 }
 
+static void test_final_flag_only_on_last_chunk(void) {
+    c_agent_arena_t arena;
+    assert(c_agent_arena_init(&arena, 2u * 1024u * 1024u) == 0);
+
+    c_agent_bus_t bus;
+    assert(c_agent_bus_init(&bus, &arena, 1u * 1024u * 1024u) == C_AGENT_OK);
+
+    const size_t len = 2u * C_AGENT_MAX_MSG_BYTES + 4096u;
+    char *buf = (char *)malloc(len);
+    assert(buf != NULL);
+    memset(buf, 'F', len);
+
+    c_agent_run_result_t res = {
+        .exit_code = 0,
+        .term_signal = 0,
+        .timed_out = 0,
+        .elapsed_ms = 31u,
+        .output_len = len,
+        .output = buf
+    };
+
+    uint32_t pushed = 0;
+    assert(c_agent_bridge_publish_result(&bus, &res, &pushed) == C_AGENT_OK);
+    assert(pushed == 4u);
+
+    c_agent_frame_hdr_t hdr;
+    const void *payload = NULL;
+    assert(c_agent_bus_pop(&bus, &hdr, &payload) == C_AGENT_OK);
+    assert(hdr.msg_type == C_AGENT_MSG_RUN_META);
+
+    c_agent_run_meta_frame_t meta;
+    memcpy(&meta, payload, sizeof(meta));
+    assert(meta.chunk_count == 3u);
+
+    for (uint32_t i = 0; i < meta.chunk_count; ++i) {
+        assert(c_agent_bus_pop(&bus, &hdr, &payload) == C_AGENT_OK);
+        assert(hdr.msg_type == C_AGENT_MSG_RUN_CHUNK);
+        assert((hdr.flags & 0x7FFFFFFFu) == i);
+        int has_final = (hdr.flags & C_AGENT_CHUNK_FLAG_FINAL) != 0;
+        if (i + 1u < meta.chunk_count) {
+            assert(has_final == 0);
+        } else {
+            assert(has_final == 1);
+        }
+    }
+
+    free(buf);
+    c_agent_arena_destroy(&arena);
+}
+
 int main(void) {
     test_peek_idempotency_and_reconstruct();
     test_linear_exhaustion_and_clear_recovery();
@@ -388,6 +438,7 @@ int main(void) {
     test_truncated_header_remainder_returns_io();
     test_truncated_frame_payload_returns_io();
     test_swapped_chunks_detected_by_fnv1a();
+    test_final_flag_only_on_last_chunk();
     printf("BRIDGE_ADVERSARIAL_OK\n");
     return 0;
 }
