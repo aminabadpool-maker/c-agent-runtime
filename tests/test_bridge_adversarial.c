@@ -318,8 +318,12 @@ static void test_swapped_chunks_detected_by_fnv1a(void) {
     const size_t len = C_AGENT_MAX_MSG_BYTES + 4096u;
     uint8_t *buf = (uint8_t *)malloc(len);
     assert(buf != NULL);
+    uint64_t rng = 0x9E3779B97F4A7C15ULL;
     for (size_t i = 0; i < len; ++i) {
-        buf[i] = (uint8_t)((i * 197u + 13u) & 0xFFu);
+        rng ^= rng >> 12;
+        rng ^= rng << 25;
+        rng ^= rng >> 27;
+        buf[i] = (uint8_t)((rng * 2685821657736338717ULL) >> 56);
     }
     const uint64_t expected_hash = fnv1a_64(buf, len);
 
