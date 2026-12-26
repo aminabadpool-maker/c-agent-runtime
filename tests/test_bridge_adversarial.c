@@ -1,0 +1,131 @@
+#include "../include/c_agent_bridge.h"
+#include <assert.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static uint64_t fnv1a_64(const void *data, size_t len) {
+    const uint8_t *p = (const uint8_t *)data;
+    uint64_t h = 14695981039346656037ULL;
+    for (size_t i = 0; i < len; ++i) {
+        h ^= (uint64_t)p[i];
+        h *= 1099511628211ULL;
+    }
+    return h;
+}
+
+static void test_peek_idempotency_and_reconstruct(void) {
+    c_agent_arena_t arena;
+    assert(c_agent_arena_init(&arena, 2u * 1024u * 1024u) == 0);
+
+    c_agent_bus_t bus;
+    assert(c_agent_bus_init(&bus, &arena, 1u * 1024u * 1024u) == C_AGENT_OK);
+
+    const size_t len = C_AGENT_MAX_MSG_BYTES + 12345u;
+    uint8_t *buf = (uint8_t *)malloc(len);
+    assert(buf != NULL);
+    for (size_t i = 0; i < len; ++i) {
+        buf[i] = (uint8_t)((i * 131u + 17u) & 0xFFu);
+    }
+    const uint64_t expected_hash = fnv1a_64(buf, len);
+
+    c_agent_run_result_t res = {
+        .exit_code = 0,
+        .term_signal = 0,
+        .timed_out = 0,
+        .elapsed_ms = 77u,
+        .output_len = len,
+        .output = (char *)buf
+    };
+
+    assert(c_agent_bridge_publish_result(&bus, &res, NULL) == C_AGENT_OK);
+
+    c_agent_frame_hdr_t peek_hdr, pop_hdr;
+    const void *peek_payload = NULL, *pop_payload = NULL;
+    assert(c_agent_bus_peek(&bus, &peek_hdr, &peek_payload) == C_AGENT_OK);
+    assert(c_agent_bus_peek(&bus, &peek_hdr, &peek_payload) == C_AGENT_OK);
+    assert(c_agent_bus_pop(&bus, &pop_hdr, &pop_payload) == C_AGENT_OK);
+    assert(peek_hdr.msg_type == pop_hdr.msg_type);
+    assert(peek_hdr.payload_len == pop_hdr.payload_len);
+    assert(peek_hdr.flags == pop_hdr.flags);
+    assert(peek_hdr.msg_type == C_AGENT_MSG_RUN_META);
+
+    c_agent_run_meta_frame_t meta;
+    memcpy(&meta, pop_payload, sizeof(meta));
+    assert(meta.output_len == len);
+    assert(meta.chunk_count == 2u);
+
+    uint8_t *rebuilt = (uint8_t *)malloc(len);
+    assert(rebuilt != NULL);
+    size_t off = 0;
+    for (uint32_t i = 0; i < meta.chunk_count; ++i) {
+        assert(c_agent_bus_pop(&bus, &pop_hdr, &pop_payload) == C_AGENT_OK);
+        assert(pop_hdr.msg_type == C_AGENT_MSG_RUN_CHUNK);
+        assert((pop_hdr.flags & 0x7FFFFFFFu) == i);
+        int final_flag = (pop_hdr.flags & C_AGENT_CHUNK_FLAG_FINAL) != 0;
+        assert(final_flag == (i + 1u == meta.chunk_count));
+        memcpy(rebuilt + off, pop_payload, pop_hdr.payload_len);
+        off += pop_hdr.payload_len;
+    }
+
+    assert(off == len);
+    assert(fnv1a_64(rebuilt, len) == expected_hash);
+
+    free(rebuilt);
+    free(buf);
+    c_agent_arena_destroy(&arena);
+}
+
+static void test_linear_exhaustion_and_clear_recovery(void) {
+    c_agent_arena_t arena;
+    assert(c_agent_arena_init(&arena, 512u * 1024u) == 0);
+
+    c_agent_bus_t bus;
+    assert(c_agent_bus_init(&bus, &arena, 256u * 1024u) == C_AGENT_OK);
+
+    const size_t len = C_AGENT_MAX_MSG_BYTES + 1024u;
+    char *buf = (char *)malloc(len);
+    assert(buf != NULL);
+    memset(buf, 'Q', len);
+
+    c_agent_run_result_t res = {
+        .exit_code = 3,
+        .term_signal = 0,
+        .timed_out = 0,
+        .elapsed_ms = 20u,
+        .output_len = len,
+        .output = buf
+    };
+
+    int hit_bounds = 0;
+    for (int i = 0; i < 16; ++i) {
+        uint32_t pushed = 0;
+        int rc = c_agent_bridge_publish_result(&bus, &res, &pushed);
+        if (rc == C_AGENT_ERR_BOUNDS) {
+            hit_bounds = 1;
+            break;
+        }
+        assert(rc == C_AGENT_OK);
+    }
+    assert(hit_bounds == 1);
+
+    /* Without clear(), linear bus stays exhausted; with clear(), recovery works */
+    uint32_t pushed = 0;
+    assert(c_agent_bridge_publish_result(&bus, &res, &pushed) == C_AGENT_ERR_BOUNDS);
+    assert(c_agent_bridge_publish_result(&bus, &res, NULL) == C_AGENT_ERR_BOUNDS);
+
+    c_agent_bus_clear(&bus);
+    assert(c_agent_bridge_publish_result(&bus, &res, &pushed) == C_AGENT_OK);
+    assert(pushed == 3u);
+
+    free(buf);
+    c_agent_arena_destroy(&arena);
+}
+
+int main(void) {
+    test_peek_idempotency_and_reconstruct();
+    test_linear_exhaustion_and_clear_recovery();
+    printf("BRIDGE_ADVERSARIAL_OK\n");
+    return 0;
+}
