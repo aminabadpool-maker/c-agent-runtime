@@ -38,6 +38,15 @@ int main(void) {
     assert(c_agent_bus_pop(&bus, &hdr, &payload) == C_AGENT_ERR_IO);
 
     c_agent_bus_clear(&bus);
+    assert(c_agent_bus_push(&bus, 4, 0, "abi", 4) == C_AGENT_OK);
+    c_agent_frame_hdr_t bad_hdr;
+    memcpy(&bad_hdr, bus.base + bus.read_pos, sizeof(bad_hdr));
+    bad_hdr.version = (uint16_t)(C_AGENT_ABI_VERSION + 1u);
+    memcpy(bus.base + bus.read_pos, &bad_hdr, sizeof(bad_hdr));
+    assert(c_agent_bus_peek(&bus, &hdr, &payload) == C_AGENT_ERR_IO);
+    assert(c_agent_bus_pop(&bus, &hdr, &payload) == C_AGENT_ERR_IO);
+
+    c_agent_bus_clear(&bus);
     c_agent_arena_destroy(&arena);
 
     printf("BUS_OK\n");

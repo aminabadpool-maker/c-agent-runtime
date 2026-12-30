@@ -53,7 +53,7 @@ void *c_agent_arena_alloc(c_agent_arena_t *a, size_t size, size_t align) {
     }
 
     size_t aligned = align_up(a->offset, align);
-    if (aligned < a->offset || size > a->cap - aligned) {
+    if (aligned < a->offset || aligned > a->cap || size > a->cap - aligned) {
         return NULL;
     }
 

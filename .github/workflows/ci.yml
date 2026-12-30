@@ -1,0 +1,26 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [gcc, clang]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run release tests
+        run: make release CC=${{ matrix.compiler }}
+      - name: Run AddressSanitizer and UndefinedBehaviorSanitizer tests
+        run: make asan CC=${{ matrix.compiler }}
+      - name: Run UndefinedBehaviorSanitizer tests
+        run: make ubsan CC=${{ matrix.compiler }}

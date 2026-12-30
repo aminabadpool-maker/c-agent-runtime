@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include "test_support.h"
 
 static double now_sec(void) {
     struct timespec ts;
@@ -104,7 +105,7 @@ static void test_backpressure_and_recovery(void) {
 }
 
 static void test_runner_soak(void) {
-    const char *sh_bin = "/data/data/com.termux/files/usr/bin/sh";
+    const char *sh_bin = C_AGENT_TEST_SHELL;
     char *argv_trunc[] = {
         (char *)"sh", (char *)"-c",
         (char *)"i=0; while [ $i -lt 300 ]; do printf '0123456789abcdef\\n'; i=$((i+1)); done",

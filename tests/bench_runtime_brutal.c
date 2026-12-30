@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include "test_support.h"
 
 static double now_sec(void) {
     struct timespec ts;
@@ -130,7 +131,7 @@ static void bench_arena_churn(uint32_t cycles) {
 }
 
 static void bench_runner_cases(void) {
-    const char *sh_bin = "/data/data/com.termux/files/usr/bin/sh";
+    const char *sh_bin = C_AGENT_TEST_SHELL;
     char *argv_ok[]   = { (char *)"sh", (char *)"-c", (char *)"i=0; while [ $i -lt 500 ]; do echo line_$i; i=$((i+1)); done", NULL };
     char *argv_fail[] = { (char *)"sh", (char *)"-c", (char *)"exit 7", NULL };
     char *argv_to[]   = { (char *)"sh", (char *)"-c", (char *)"sleep 5", NULL };

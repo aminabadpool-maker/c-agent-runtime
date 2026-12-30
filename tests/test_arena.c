@@ -35,6 +35,13 @@ int main(void) {
     assert(((uintptr_t)sp % 16u) == 0u);
     c_agent_arena_destroy(&sa);
 
+    _Alignas(16) uint8_t tiny_slab[10];
+    c_agent_arena_t tiny;
+    assert(c_agent_arena_init_static(&tiny, tiny_slab, sizeof(tiny_slab)) == 0);
+    assert(c_agent_arena_alloc(&tiny, 9, 1) != NULL);
+    assert(c_agent_arena_alloc(&tiny, 1, 16) == NULL);
+    c_agent_arena_destroy(&tiny);
+
     printf("ARENA_OK peak=%zu\n", peak_before);
     return 0;
 }
