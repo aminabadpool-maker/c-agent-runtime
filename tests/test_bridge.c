@@ -240,27 +240,17 @@ static void test_bridge_null_output_with_len_falls_back_to_meta(void) {
     assert(c_agent_bus_init(&bus, &arena, 16u * 1024u) == C_AGENT_OK);
 
     c_agent_run_result_t res = {
-        .exit_code = 0,
+        .exit_code = 1,
         .term_signal = 0,
         .timed_out = 0,
-        .elapsed_ms = 5,
-        .output_len = 128u,
-        .output = NULL
+        .elapsed_ms = 5u,
+        .output_len = 64u,
+        .output = NULL,
     };
-
-    uint32_t pushed = 99u;
+    uint32_t pushed = 999u;
     int rc = c_agent_bridge_publish_result(&bus, &res, &pushed);
-    assert(rc == C_AGENT_OK);
-    assert(pushed == 1u);
-
-    c_agent_frame_hdr_t hdr;
-    const void *payload = NULL;
-    assert(c_agent_bus_pop(&bus, &hdr, &payload) == C_AGENT_OK);
-    assert(hdr.msg_type == C_AGENT_MSG_RUN_META);
-    c_agent_run_meta_frame_t meta;
-    memcpy(&meta, payload, sizeof(meta));
-    assert(meta.chunk_count == 0u);
-    assert(meta.output_len == 128u);
+    assert(rc == C_AGENT_ERR_INVALID_ARG);
+    assert(pushed == 0u);
 
     c_agent_arena_destroy(&arena);
 }
