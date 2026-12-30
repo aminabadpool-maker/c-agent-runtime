@@ -118,8 +118,8 @@ $(BUILD_DIR)/stress_bus_ubsan: tests/stress_bus.c $(BUS_SRC) | $(BUILD_DIR)
 $(BUILD_DIR)/test_bridge_ubsan: tests/test_bridge.c $(BRIDGE_SRC) | $(BUILD_DIR)
 	$(CC) $(STDFLAGS) $(UBSANFLAGS) $^ -o $@
 
-clean:
-	rm -rf $(BUILD_DIR) clean-regression
+clean: clean-regression
+	rm -rf $(BUILD_DIR)
 
 $(BUILD_DIR)/test_bridge_brutal: tests/test_bridge_brutal.c $(BRIDGE_SRC) | $(BUILD_DIR)
 	$(CC) $(STDFLAGS) $(RELFLAGS) $^ -o $@
