@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "test_support.h"
 
 static void test_bridge_chunked_output(void) {
     c_agent_arena_t arena;
@@ -12,7 +13,7 @@ static void test_bridge_chunked_output(void) {
     c_agent_bus_t bus;
     assert(c_agent_bus_init(&bus, &arena, 1u * 1024u * 1024u) == C_AGENT_OK);
 
-    const char *sh_bin = "/data/data/com.termux/files/usr/bin/sh";
+    const char *sh_bin = C_AGENT_TEST_SHELL;
     char *argv[] = {
         (char *)"sh", (char *)"-c",
         (char *)"i=0; while [ $i -lt 10000 ]; do printf 'chunk_line_%04d_abcdef\\n' \"$i\"; i=$((i+1)); done",
