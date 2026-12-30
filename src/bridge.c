@@ -1,4 +1,5 @@
 #include "c_agent_bridge.h"
+#include <limits.h>
 #include <string.h>
 
 int c_agent_bridge_publish_result(c_agent_bus_t *bus,
@@ -7,12 +8,26 @@ int c_agent_bridge_publish_result(c_agent_bus_t *bus,
     if (!bus || !res) return C_AGENT_ERR_INVALID_ARG;
     const size_t max_chunk = C_AGENT_MAX_MSG_BYTES;
     uint32_t chunk_count = 0;
-    size_t total_needed = sizeof(c_agent_frame_hdr_t) + sizeof(c_agent_run_meta_frame_t);
+    if (res->output_len > 0 && res->output == NULL) {
+        if (out_frames_pushed) *out_frames_pushed = 0u;
+        return C_AGENT_ERR_INVALID_ARG;
+    }
+    const size_t meta_frame_sz = sizeof(c_agent_frame_hdr_t) + sizeof(c_agent_run_meta_frame_t);
+    size_t total_needed = meta_frame_sz;
     if (res->output_len > 0 && res->output != NULL) {
         size_t rem = res->output_len;
         while (rem > 0) {
             size_t step = rem > max_chunk ? max_chunk : rem;
-            total_needed += sizeof(c_agent_frame_hdr_t) + step;
+            if (step > SIZE_MAX - sizeof(c_agent_frame_hdr_t)) {
+                if (out_frames_pushed) *out_frames_pushed = 0u;
+                return C_AGENT_ERR_BOUNDS;
+            }
+            size_t frame_sz = sizeof(c_agent_frame_hdr_t) + step;
+            if (total_needed > SIZE_MAX - frame_sz || chunk_count == UINT32_MAX) {
+                if (out_frames_pushed) *out_frames_pushed = 0u;
+                return C_AGENT_ERR_BOUNDS;
+            }
+            total_needed += frame_sz;
             rem -= step;
             chunk_count++;
         }
