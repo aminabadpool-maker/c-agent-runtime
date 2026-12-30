@@ -119,7 +119,7 @@ $(BUILD_DIR)/test_bridge_ubsan: tests/test_bridge.c $(BRIDGE_SRC) | $(BUILD_DIR)
 	$(CC) $(STDFLAGS) $(UBSANFLAGS) $^ -o $@
 
 clean:
-	rm -rf $(BUILD_DIR)
+	rm -rf $(BUILD_DIR) clean-regression
 
 $(BUILD_DIR)/test_bridge_brutal: tests/test_bridge_brutal.c $(BRIDGE_SRC) | $(BUILD_DIR)
 	$(CC) $(STDFLAGS) $(RELFLAGS) $^ -o $@
