@@ -23,7 +23,7 @@ int c_agent_bus_init(c_agent_bus_t *bus, c_agent_arena_t *arena, size_t cap) {
     uint8_t *buf = (uint8_t *)c_agent_arena_alloc(arena, cap, alignof(max_align_t));
     if (!buf) return C_AGENT_ERR_BOUNDS;
     bus->arena = arena; bus->base = buf; bus->cap = cap;
-    bus->write_pos = 0; bus->read_pos = 0; bus->count = 0;
+    bus->write_pos = 0; bus->read_pos = 0; bus->count = 0; bus->generation = 1u;
     return C_AGENT_OK;
 }
 
@@ -40,11 +40,12 @@ void c_agent_bus_mark(const c_agent_bus_t *bus, c_agent_bus_mark_t *out_mark) {
     out_mark->write_pos = bus->write_pos;
     out_mark->read_pos  = bus->read_pos;
     out_mark->count     = bus->count;
-    out_mark->generation = 0u;
+    out_mark->generation = bus->generation;
 }
 
 int c_agent_bus_restore(c_agent_bus_t *bus, const c_agent_bus_mark_t *mark) {
     if (!bus || !mark) return C_AGENT_ERR_INVALID_ARG;
+    if (mark->generation == 0u || bus->generation != mark->generation) return C_AGENT_ERR_IO;
     if (bus->read_pos != mark->read_pos) return C_AGENT_ERR_IO;
     if (mark->write_pos < bus->read_pos || mark->write_pos > bus->cap) return C_AGENT_ERR_BOUNDS;
     bus->write_pos = mark->write_pos;
@@ -106,5 +107,6 @@ int c_agent_bus_pop(c_agent_bus_t *bus, c_agent_frame_hdr_t *out_hdr, const void
 
 void c_agent_bus_clear(c_agent_bus_t *bus) {
     if (!bus) return;
+    bus->generation += 1u;
     bus->write_pos = 0; bus->read_pos = 0; bus->count = 0;
 }

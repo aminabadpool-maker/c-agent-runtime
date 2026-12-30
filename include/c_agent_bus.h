@@ -15,6 +15,7 @@ typedef struct {
     size_t           write_pos;
     size_t           read_pos;
     size_t           count;
+    uint64_t        generation;
 } c_agent_bus_t;
 
 int  c_agent_bus_init(c_agent_bus_t *bus, c_agent_arena_t *arena, size_t cap);

@@ -1,8 +1,9 @@
 #define _POSIX_C_SOURCE 200809L
-#include "../include/c_agent_runner.h"
+#include "c_agent_runner.h"
 
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -22,6 +23,25 @@ static void set_nonblock(int fd) {
     int flags = fcntl(fd, F_GETFL, 0);
     if (flags >= 0) {
         (void)fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+    }
+}
+
+static void drain_pipe(int fd, char *buf, size_t cap, size_t *used) {
+    uint8_t tmp[4096];
+    for (;;) {
+        ssize_t n = read(fd, tmp, sizeof(tmp));
+        if (n > 0) {
+            size_t space = cap - *used;
+            size_t copy_n = ((size_t)n < space) ? (size_t)n : space;
+            if (copy_n > 0) {
+                memcpy(buf + *used, tmp, copy_n);
+                *used += copy_n;
+            }
+        } else if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) {
+            break;
+        } else {
+            break;
+        }
     }
 }
 
@@ -92,6 +112,8 @@ int c_agent_run_tool(const c_agent_run_opts_t *opts, c_agent_run_result_t *out) 
             }
         }
 
+        drain_pipe(pipefd[0], buf, cap, &used);
+
         pid_t w = waitpid(pid, &status, WNOHANG);
         if (w == pid) {
             exited = 1;
@@ -99,6 +121,18 @@ int c_agent_run_tool(const c_agent_run_opts_t *opts, c_agent_run_result_t *out) 
         }
 
         uint64_t elapsed = now_ms() - start_ms;
+        if (opts->timeout_ms > 0 && elapsed >= (uint64_t)opts->timeout_ms) {
+            kill(-pid, SIGKILL);
+            while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+            out->timed_out = 1;
+            exited = 1;
+            break;
+        }
+
+        struct pollfd pfd = { .fd = pipefd[0], .events = POLLIN };
+        (void)poll(&pfd, 1, 10);
+
+        elapsed = now_ms() - start_ms;
         if (opts->timeout_ms > 0 && elapsed >= opts->timeout_ms) {
             out->timed_out = 1;
             kill(-pid, SIGKILL);
