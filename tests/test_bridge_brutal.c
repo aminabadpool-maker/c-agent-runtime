@@ -198,7 +198,6 @@ static void test_soak_mixed_states_and_null_guard(void) {
             assert(pushed == 1u);
             verify_exact_sequence(&bus, &res, 0u, pushed);
         } else {
-            /* Current guard contract: output_len > 0 with NULL output falls back to META */
             c_agent_run_result_t res = {
                 .exit_code = 1,
                 .term_signal = 0,
@@ -207,17 +206,9 @@ static void test_soak_mixed_states_and_null_guard(void) {
                 .output_len = 256u,
                 .output = NULL
             };
-            assert(c_agent_bridge_publish_result(&bus, &res, &pushed) == C_AGENT_OK);
-            assert(pushed == 1u);
-
-            c_agent_frame_hdr_t hdr;
-            const void *payload = NULL;
-            assert(c_agent_bus_pop(&bus, &hdr, &payload) == C_AGENT_OK);
-            assert(hdr.msg_type == C_AGENT_MSG_RUN_META);
-            c_agent_run_meta_frame_t meta;
-            memcpy(&meta, payload, sizeof(meta));
-            assert(meta.chunk_count == 0u);
-            assert(meta.output_len == 256u);
+            pushed = 999u;
+            assert(c_agent_bridge_publish_result(&bus, &res, &pushed) == C_AGENT_ERR_INVALID_ARG);
+            assert(pushed == 0u);
         }
 
         drain_bus_all(&bus);
