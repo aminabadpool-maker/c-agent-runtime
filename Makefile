@@ -158,4 +158,48 @@ regression-tests: build/bridge_overflow_test build/bus_restore_gen_test
 	./build/bus_restore_gen_test
 
 clean-regression:
-	rm -f build/bridge_overflow_test build/bus_restore_gen_test
+	rm -f build/bridge_overflow_test build/bus_restore_gen_test c-agent-runtime.pc
+
+PREFIX ?= /usr/local
+LIBDIR ?= $(PREFIX)/lib
+INCLUDEDIR ?= $(PREFIX)/include
+PKGCONFIGDIR ?= $(LIBDIR)/pkgconfig
+AR ?= ar
+ARFLAGS ?= rcs
+LIB_NAME ?= cagentruntime
+STATIC_LIB := $(BUILD_DIR)/lib$(LIB_NAME).a
+CORE_SRCS := src/arena.c src/bridge.c src/frame_bus.c src/runner.c
+CORE_OBJS := $(patsubst src/%.c,$(BUILD_DIR)/lib_%.o,$(CORE_SRCS))
+
+.PHONY: lib install uninstall
+
+$(BUILD_DIR)/lib_%.o: src/%.c | $(BUILD_DIR)
+	$(CC) $(STDFLAGS) -O2 -DNDEBUG -fPIC -c $< -o $@
+
+lib: $(STATIC_LIB)
+
+$(STATIC_LIB): $(CORE_OBJS)
+	$(AR) $(ARFLAGS) $@ $^
+
+c-agent-runtime.pc:
+	@printf "%s\n" \
+		"prefix=$(PREFIX)" \
+		"exec_prefix=\$${prefix}" \
+		"libdir=$(LIBDIR)" \
+		"includedir=$(INCLUDEDIR)/c-agent-runtime" \
+		"" \
+		"Name: c-agent-runtime" \
+		"Description: Minimal C11 agent runtime arena, bridge, frame bus, and runner" \
+		"Version: 0.1.0" \
+		"Libs: -L\$${libdir} -l$(LIB_NAME)" \
+		"Cflags: -I\$${includedir}" > $@
+
+install: lib c-agent-runtime.pc
+	install -d "$(DESTDIR)$(LIBDIR)" "$(DESTDIR)$(INCLUDEDIR)/c-agent-runtime" "$(DESTDIR)$(PKGCONFIGDIR)"
+	install -m 0644 $(STATIC_LIB) "$(DESTDIR)$(LIBDIR)/lib$(LIB_NAME).a"
+	install -m 0644 include/*.h "$(DESTDIR)$(INCLUDEDIR)/c-agent-runtime/"
+	install -m 0644 c-agent-runtime.pc "$(DESTDIR)$(PKGCONFIGDIR)/c-agent-runtime.pc"
+
+uninstall:
+	rm -f "$(DESTDIR)$(LIBDIR)/lib$(LIB_NAME).a" "$(DESTDIR)$(PKGCONFIGDIR)/c-agent-runtime.pc"
+	rm -rf "$(DESTDIR)$(INCLUDEDIR)/c-agent-runtime"

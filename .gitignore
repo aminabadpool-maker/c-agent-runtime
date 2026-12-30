@@ -1,3 +1,4 @@
 build/
 *.o
 *.dSYM/
+c-agent-runtime.pc
