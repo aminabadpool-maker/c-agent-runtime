@@ -138,3 +138,24 @@ $(BUILD_DIR)/test_bridge_adversarial_ubsan: tests/test_bridge_adversarial.c $(BR
 
 $(BUILD_DIR)/test_bridge_adversarial_asan: tests/test_bridge_adversarial.c $(BRIDGE_SRC) | $(BUILD_DIR)
 	$(CC) $(STDFLAGS) $(ASANFLAGS) $^ -o $@
+
+# --- regression-tests (bridge_overflow_test & bus_restore_gen_test) ---
+REGRESSION_CFLAGS ?= -std=c11 -Wall -Wextra -Werror -Iinclude -O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined
+REGRESSION_SRCS   ?= src/bridge.c src/frame_bus.c src/arena.c src/runner.c
+
+.PHONY: regression-tests clean-regression
+
+build/bridge_overflow_test: tests/bridge_overflow_test.c $(REGRESSION_SRCS)
+	@mkdir -p build
+	$(CC) $(REGRESSION_CFLAGS) $^ -o $@
+
+build/bus_restore_gen_test: tests/bus_restore_gen_test.c $(REGRESSION_SRCS)
+	@mkdir -p build
+	$(CC) $(REGRESSION_CFLAGS) $^ -o $@
+
+regression-tests: build/bridge_overflow_test build/bus_restore_gen_test
+	./build/bridge_overflow_test
+	./build/bus_restore_gen_test
+
+clean-regression:
+	rm -f build/bridge_overflow_test build/bus_restore_gen_test
